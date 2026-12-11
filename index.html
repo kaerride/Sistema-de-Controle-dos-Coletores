@@ -76,6 +76,8 @@ select.st option{background:var(--panel);color:#fff}
 .toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,90px);background:var(--panel2);border:1px solid var(--blue);padding:12px 22px;border-radius:12px;font-size:14px;transition:.3s;z-index:30}.toast.on{transform:translate(-50%,0)}
 footer{text-align:center;color:var(--mut);font-size:13px;padding:26px;border-top:1px solid var(--line)}footer b{color:var(--tx)}.contacts{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:18px;text-align:left}.contacts>div{display:flex;flex-direction:column;gap:3px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 20px;min-width:260px;font-size:13px}.contacts small{color:var(--mut);font-size:11px}.contacts a{color:var(--sky);text-decoration:none}.contacts a:hover{text-decoration:underline}.contacts span{color:var(--mut)}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.addbox{max-width:640px}.addbox .f2 .f{margin-bottom:14px}
+.out{background:none;border:1px solid var(--line);color:var(--mut);border-radius:8px;font:600 12px Sora;padding:5px 12px;cursor:pointer}.out:hover{border-color:var(--red);color:#fff}
+.keep{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-bottom:10px}
 .hide{display:none!important}
 @media(max-width:820px){.f2{grid-template-columns:1fr}.row{grid-template-columns:1fr 1fr}.row .st-w{grid-column:1/-1}.two{grid-template-columns:1fr}main{padding:18px}header{padding:12px 16px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -85,7 +87,7 @@ footer{text-align:center;color:var(--mut);font-size:13px;padding:26px;border-top
 <header>
   <div class="brand"><img src="penso-logo.png" alt="Penso" width="36" height="36">Andra &amp; Penso <span>| Controle de Coletores T.I</span></div>
   <nav><button class="on" data-tab="lista">Coletores</button><button data-tab="add">Adicionar Asset</button><button data-tab="dash">Dashboard</button></nav>
-  <div class="sync"><b id="dot"></b><span id="syncTx">Conectando…</span></div>
+  <div class="sync"><b id="dot"></b><span id="syncTx">Conectando…</span><button class="out hide" id="sair">Sair</button></div>
 </header>
 
 <main>
@@ -153,12 +155,20 @@ footer{text-align:center;color:var(--mut);font-size:13px;padding:26px;border-top
   <div class="f" id="gC"><label>Nº do chamado</label><input id="fC"></div>
   <div class="acts"><button class="btn ghost" id="del" style="color:#f87171">Excluir</button><button class="btn ghost" id="cancel">Cancelar</button><button class="btn" id="save">Salvar</button></div>
 </div></div>
+<div class="modal" id="login"><div class="box">
+  <h1 style="font-size:20px;margin-bottom:6px">Acesso restrito</h1>
+  <p class="sub" style="margin:0 0 16px">Digite a senha do Controle de Coletores T.I.</p>
+  <div class="f"><input type="password" id="lp" placeholder="Senha" autocomplete="current-password"></div>
+  <label class="keep"><input type="checkbox" id="lm" checked> Manter conectado neste aparelho</label>
+  <p id="le" style="color:#f87171;font-size:13px;min-height:18px"></p>
+  <div class="acts"><button class="btn" id="lb">Entrar</button></div>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
 // ====== CONFIGURAÇÃO ======
 // Cole aqui a URL do Apps Script (termina em /exec). Vazio = modo local (salva só neste navegador).
-const API_URL = 'https://script.google.com/macros/s/AKfycbwGkOXsA1Y4Tk0dSMPQ7p3sWHBYv-bVGzq112hMZkh9fuXZfOMTbXSRprp-lJ5GfVYr/exec';
+const API_URL = '';
 // ==========================
 const STATUS = {'Em uso':'--s-uso','Em estoque':'--s-est','Suporte de T.I':'--s-ti','Em manutenção':'--s-man'};
 const COR = {'Em uso':'#3b82f6','Em estoque':'#22d3ee','Suporte de T.I':'#a78bfa','Em manutenção':'#e11d2e'};
@@ -170,20 +180,68 @@ const fmtMac=m=>{const h=String(m||'').replace(/[^0-9a-f]/gi,'').toUpperCase();r
 function toast(t){$('toast').textContent=t;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2200)}
 function sync(ok,t){$('dot').className=ok?'':'off';$('syncTx').textContent=t}
 
+let SENHA=localStorage.getItem('senha')||sessionStorage.getItem('senha')||'';
+let fila=[];try{fila=JSON.parse(localStorage.getItem('fila')||'[]')}catch(e){}
+let enviando=false;
+const saveFila=()=>{try{localStorage.setItem('fila',JSON.stringify(fila))}catch(e){}};
+const cache=()=>{try{localStorage.setItem('coletores',JSON.stringify(data))}catch(e){}};
+async function api(body){const r=await fetch(API_URL,{method:'POST',body:JSON.stringify({...body,senha:SENHA})});return r.json()}
+function status_(){
+  $('sair').classList.toggle('hide',!(API_URL&&SENHA));
+  if(!API_URL)return sync(false,'Modo local (sem planilha)');
+  if(fila.length)return sync(false,`${fila.length} pendente(s) · reenviando quando voltar o sinal`);
+  sync(true,'Sincronizado com a planilha');
+}
+function showLogin(msg){$('le').textContent=msg||'';$('lp').value='';$('login').classList.add('on');setTimeout(()=>$('lp').focus(),50);status_()}
+function logout(expirou){
+  if(!expirou&&fila.length&&!confirm(`Há ${fila.length} alteração(ões) ainda não enviadas. Sair mesmo assim e perdê-las?`))return;
+  SENHA='';localStorage.removeItem('senha');sessionStorage.removeItem('senha');localStorage.removeItem('coletores');
+  if(!expirou){fila=[];saveFila()}
+  data=[];render();showLogin(expirou?'Senha incorreta ou alterada. Entre novamente.':'')
+}
+async function flush(){
+  if(enviando||!API_URL||!SENHA||!fila.length)return;
+  enviando=true;
+  try{
+    while(fila.length){
+      let r;try{r=await api({action:fila[0].action,item:fila[0].item})}catch(e){break}
+      if(r.ok===false&&r.erro==='senha'){logout(true);break}
+      if(r.ok===false)break;
+      fila.shift();saveFila();
+    }
+  }finally{enviando=false;status_()}
+}
+function enqueue(action,item){fila=fila.filter(j=>j.item.serial!==item.serial);fila.push({action,item});saveFila();status_();flush()}
+function push(action,item){cache();if(API_URL)enqueue(action,item)}
+async function sincronizar(){
+  await flush();
+  if(fila.length||!SENHA)return;
+  try{
+    const r=await api({action:'list'});
+    if(r.ok===false){if(r.erro==='senha')logout(true);else sync(false,'Erro na planilha: '+(r.erro||'desconhecido'));return}
+    data=r.data;cache();status_();render()
+  }catch(e){sync(false,'Sem conexão com a planilha')}
+}
 async function load(){
+  if(!API_URL){try{data=JSON.parse(localStorage.getItem('coletores')||'[]')}catch(e){data=[]}render();status_();return}
+  if(!SENHA){data=[];render();showLogin();return}
   try{data=JSON.parse(localStorage.getItem('coletores')||'[]')}catch(e){data=[]}
-  render();
-  if(!API_URL){sync(false,'Modo local (sem planilha)');return}
-  try{const r=await fetch(API_URL);data=await r.json();cache();sync(true,'Sincronizado com a planilha');render()}
-  catch(e){sync(false,'Sem conexão com a planilha')}
+  render();status_();await sincronizar();
 }
-function cache(){try{localStorage.setItem('coletores',JSON.stringify(data))}catch(e){}}
-async function push(action,item){
-  cache();if(!API_URL)return;
-  sync(false,'Salvando…');
-  try{await fetch(API_URL,{method:'POST',body:JSON.stringify({action,item})});sync(true,'Sincronizado com a planilha')}
-  catch(e){sync(false,'Falha ao salvar na planilha')}
+async function entrar(){
+  const v=$('lp').value;if(!v)return;
+  $('lb').disabled=true;$('le').textContent='Verificando…';SENHA=v;
+  try{
+    const r=await api({action:'list'});
+    if(r.ok===false){SENHA='';$('le').textContent=r.erro==='senha'?'Senha incorreta.':r.erro==='sem_senha_configurada'?'Falta configurar a SENHA no Apps Script.':'Erro: '+r.erro}
+    else{($('lm').checked?localStorage:sessionStorage).setItem('senha',v);data=r.data;cache();$('login').classList.remove('on');render();status_();flush()}
+  }catch(e){SENHA='';$('le').textContent='Sem conexão com a planilha. Confira a internet e a URL da API.'}
+  $('lb').disabled=false;
 }
+$('lb').onclick=entrar;$('lp').onkeydown=e=>{if(e.key==='Enter')entrar()};$('sair').onclick=()=>logout(false);
+window.addEventListener('online',()=>sincronizar());
+setInterval(()=>{if(fila.length)flush()},15000);
+setInterval(()=>{if(!document.hidden&&!$('modal').classList.contains('on')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))sincronizar()},60000);
 function upsert(it){const i=data.findIndex(d=>d.serial===it.serial);i>=0?data[i]=it:data.unshift(it);push('upsert',it);render()}
 
 function render(){
